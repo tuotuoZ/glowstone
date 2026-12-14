@@ -138,7 +138,6 @@ select{font:inherit;font-weight:700;border:2px solid var(--ink);border-radius:10
   <div class="players" id="lPlayers"><p class="muted">Nobody yet.</p></div>
   <div class="opts">
    <label>Round length <select id="oLen"><option value="60">1 min</option><option value="90">1.5 min</option><option value="120" selected>2 min</option></select></label>
-   <label><input type="checkbox" id="oRush" checked> Include round 2 (Rush)</label>
    <label><input type="checkbox" id="oBots"> Fill empty spots with bots</label>
   </div>
   <p class="muted" style="margin-top:14px">Keep this window open and in front while the class plays. It runs the game for everyone.</p>
@@ -175,7 +174,7 @@ select{font:inherit;font-weight:700;border:2px solid var(--ink);border-radius:10
   <span class="round-tag" id="eTag">Round 1 of 3</span>
   <h2 id="eTitle">Round over</h2>
   <div class="results" id="eResults"></div>
-  <p class="lead" id="eWait">Wait for the host. You can talk now.</p>
+  <p class="lead" id="eWait">Wait for the host. Hold your thoughts for the discussion later.</p>
   <div class="row" id="eHost" style="justify-content:center"><button id="eNext">Start next round</button><button class="ghost" id="eDebrief">Go to debrief</button></div>
  </div>
 </section>
@@ -184,7 +183,7 @@ select{font:inherit;font-weight:700;border:2px solid var(--ink);border-radius:10
 <section class="screen dim" id="done">
  <div class="card" style="text-align:center">
   <h2>That's the game</h2>
-  <p class="lead">Look at the host's screen for the debrief.</p>
+  <p class="lead">Thanks for playing. We'll talk about what happened after the presentation.</p>
  </div>
 </section>
 
@@ -232,7 +231,6 @@ const KINDS=[{name:'Cat',fur:'#ffaa59'},{name:'Bunny',fur:'#fff6ef'},{name:'Frog
 const GLOW=['#ff7a2f','#ff4f9a','#17b874','#7d55ff']
 const ROUNDS={
  1:{name:'Co-op',rule:'Only you can see your stones. A stone opens when two critters stand on it together. Everyone shares one team score.',solo:false},
- 2:{name:'Rush',rule:'The safe circle shrinks, and outside it you move slowly. A gold stone needs all of you on it at once.',solo:false},
  3:{name:'Truce',rule:'Now everyone scores alone. Each critter on a stone when it opens gets a point. Your spin pushes away anyone you touch.',solo:true}
 }
 const SPAWNS=[[150,130],[810,470],[810,130],[150,470]]
@@ -265,7 +263,7 @@ function startRound(g){
  for(const p of active(g)){spawnStone(g,p.slot,false);spawnStone(g,p.slot,false)}
 }
 function spawnStone(g,owner,big){
- const act=active(g),z=g.zone,small=g.round===2
+ const act=active(g),z=g.zone,small=false
  let best=null
  for(let i=0;i<80;i++){
   const c={x:rand(70,W-70),y:rand(70,H-70)}
@@ -311,11 +309,10 @@ function step(g,dt){
  g.left-=dt
  if(g.left<=0){endRound(g);return}
  const act=active(g),rt=rtime(g)
- if(g.round===2){const f=clamp(rt/g.len*1.15,0,1);g.zone.r=(Math.hypot(W,H)/2+20)*(1-f)+170*f}
  for(const p of act){
   if(p.bot)botThink(g,p,dt)
   let ix=p.in.x||0,iy=p.in.y||0;const m=Math.hypot(ix,iy);if(m>1){ix/=m;iy/=m}
-  p.slow=g.round===2&&dist(p,g.zone)>g.zone.r
+  p.slow=false
   const sp=SPEED*(p.slow?.4:1)
   p.x+=(ix*sp+p.kx)*dt;p.y+=(iy*sp+p.ky)*dt
   const kd=Math.exp(-6*dt);p.kx*=kd;p.ky*=kd
@@ -330,7 +327,6 @@ function step(g,dt){
  }
  const slots=act.map(p=>p.slot)
  g.stones=g.stones.filter(s=>s.big||slots.includes(s.owner))
- if(g.round===2)for(const s of [...g.stones]){if(dist(s,g.zone)>g.zone.r-30){g.stones=g.stones.filter(x=>x!==s);if(!s.big)g.queue.push({owner:s.owner,at:rt})}}
  for(const st of [...g.stones]){
   const r=(st.big?BIG:SR)+10
   const on=act.filter(p=>dist(p,st)<r)
@@ -345,7 +341,6 @@ function step(g,dt){
  }
  const due=g.queue.filter(q=>q.at<=rt);g.queue=g.queue.filter(q=>q.at>rt)
  for(const q of due)if(slots.includes(q.owner))spawnStone(g,q.owner,false)
- if(g.round===2&&act.length>=2&&!g.stones.some(s=>s.big)){g.bigTimer-=dt;if(g.bigTimer<=0)spawnStone(g,-1,true)}
 }
 function endRound(g){
  g.phase='end';g.left=0
@@ -373,7 +368,7 @@ function botThink(g,p,dt){
 function viewFor(g,slot,all,marks){
  const rt=rtime(g)
  return {ph:g.phase,r:g.round,ri:g.roundIdx,rn:g.rounds.length,last:g.roundIdx>=g.rounds.length-1,left:g.left,intro:g.introLeft,team:g.team,
-  z:g.round===2&&g.phase==='play'?{x:g.zone.x,y:g.zone.y,r:Math.round(g.zone.r)}:null,
+  z:null,
   pl:g.players.map(p=>({s:p.slot,n:p.name,k:p.kind,x:Math.round(p.x),y:Math.round(p.y),sp:+p.spin.toFixed(2),sl:p.slow?1:0,sc:p.score,on:(p.connected||p.bot)?1:0,b:p.bot?1:0})),
   st:g.stones.filter(s=>all||s.vis===slot).map(s=>({i:s.id,x:Math.round(s.x),y:Math.round(s.y),b:s.big?1:0,o:s.owner,v:s.vis,p:+s.p.toFixed(2)})),
   rg:g.stones.filter(s=>!(all||s.vis===slot)&&s.p>0).map(s=>({x:Math.round(s.x),y:Math.round(s.y),b:s.big?1:0,p:+s.p.toFixed(2)})),
@@ -535,7 +530,7 @@ function overlays(v,isHost){
    $('eResults').innerHTML=r.solo
     ?r.scores.map(s=>`<div class="stat"><span><span class="dot" style="background:${GLOW[s.slot]}"></span> ${esc(s.name)}</span><b>${s.score}</b></div>`).join('')
     :`<div class="stat"><span>Stones your team opened</span><b>${r.opened}</b></div><div class="stat"><span>Team points</span><b>${r.team}</b></div>`
-   $('eWait').textContent=isHost?'You can talk now. What did you notice?':'Wait for the host. You can talk now.'
+   $('eWait').textContent=isHost?'Hold the discussion until after the presentation.':'Wait for the host. Hold your thoughts for the discussion later.'
    $('eHost').classList.toggle('hidden',!isHost)
    $('eNext').classList.toggle('hidden',v.last)
    if(!v.last)$('eNext').textContent=`Start round ${v.ri+2}: ${ROUNDS[G.rounds[v.ri+1]].name}`
@@ -593,7 +588,7 @@ function runSim(){
 /* Practice */
 $('bPractice').onclick=()=>{
  teardown();mode='practice'
- G=newGame({rounds:[1,2,3],len:60});G.phase='lobby'
+ G=newGame({rounds:[1,3],len:60});G.phase='lobby'
  const me=addPlayer(G,{name:'You'});mySlot=0
  addPlayer(G,{bot:true,name:'Bunny bot'});addPlayer(G,{bot:true,name:'Frog bot'})
  onMove=v=>me.in=v;onSpin=()=>me.want=true
@@ -605,7 +600,7 @@ function code4(){const a='ABCDEFGHJKMNPQRSTUVWXYZ23456789';let s='';for(let i=0;
 const ICE={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]}}
 $('bHost').onclick=()=>{
  teardown();mode='host'
- G=newGame({rounds:[1,2,3],len:120})
+ G=newGame({rounds:[1,3],len:120})
  screen('lobby');lobbyRender()
  if(typeof Peer==='undefined'){status('lStatus','The game service did not load. Check the internet connection and reload.',true);return}
  openHostPeer()
@@ -678,7 +673,7 @@ $('oBots').onchange=lobbyRender
 $('lCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('lLink').textContent);$('lCopied').textContent='Copied'}catch{$('lCopied').textContent='Select the link below and copy it'}}
 $('lStart').onclick=()=>{
  G.len=+$('oLen').value
- G.rounds=$('oRush').checked?[1,2,3]:[1,3]
+ G.rounds=[1,3]
  G.players=G.players.filter(p=>!p.bot&&p.connected)
  if($('oBots').checked){let i=0;while(G.players.length<3&&i++<3)addPlayer(G,{bot:true,name:''}),G.players.at(-1).name=KINDS[G.players.at(-1).kind].name+' bot'}
  screen('stage');resize();startRound(G)
