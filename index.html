@@ -210,7 +210,7 @@ select{font:inherit;font-weight:700;border:2px solid var(--ink);border-radius:10
     <div id="dStats"></div>
     <ol class="qs">
      <li>What did a spin mean in round 1? Who used it first, and how did others catch on?</li>
-     <li>Did a spin mean something different once you scored alone?</li>
+     <li>Did a spin mean something different once you scored alone? Did anyone get betrayed, and did you trust them again?</li>
      <li>What did watching someone move tell you that a chat message could not?</li>
      <li>If a new player joined now, how would they learn your code?</li>
     </ol>
@@ -231,7 +231,7 @@ const KINDS=[{name:'Cat',fur:'#ffaa59'},{name:'Bunny',fur:'#fff6ef'},{name:'Frog
 const GLOW=['#ff7a2f','#ff4f9a','#17b874','#7d55ff']
 const ROUNDS={
  1:{name:'Co-op',rule:'Only you can see your stones. A stone opens when two critters stand on it together. Everyone shares one team score.',solo:false},
- 3:{name:'Truce',rule:'Now everyone scores alone. Each critter on a stone when it opens gets a point. Your spin pushes away anyone you touch.',solo:true}
+ 3:{name:'Truce',rule:'Now everyone scores alone. A stone still needs two critters to start, but once it is half charged, one critter can finish it. Only critters on it when it opens get the point. Your spin pushes away anyone you touch.',solo:true}
 }
 const SPAWNS=[[150,130],[810,470],[810,130],[150,470]]
 const PREFIX='glowstone-educ603-'
@@ -243,7 +243,7 @@ const fmt=s=>{s=Math.ceil(Math.max(0,s));return Math.floor(s/60)+':'+String(s%60
 /* ---------------- Game simulation (runs on the host, or locally in practice) ---------------- */
 function newGame(o){
  return {phase:'lobby',round:0,roundIdx:-1,rounds:o.rounds,len:o.len,left:0,introLeft:0,players:[],stones:[],queue:[],nid:1,team:0,
-  zone:{x:W/2,y:H/2,r:9999},log:{spins:[],opens:[]},fx:[],results:{},bigTimer:0,bigTurn:0}
+  zone:{x:W/2,y:H/2,r:9999},log:{spins:[],opens:[],pushes:[]},fx:[],results:{},bigTimer:0,bigTurn:0}
 }
 const active=g=>g.players.filter(p=>p.connected||p.bot)
 const rtime=g=>g.len-g.left
@@ -287,7 +287,9 @@ function doSpin(g,p){
   for(const q of active(g)){
    if(q===p)continue
    const d=dist(p,q)
-   if(d<CR*2+18){const n=d||1;q.kx=(q.x-p.x)/n*560;q.ky=(q.y-p.y)/n*560;g.fx.push({id:g.nid++,k:'push',x:q.x,y:q.y,s:p.slot,age:0})}
+   if(d<CR*2+18){const n=d||1;q.kx=(q.x-p.x)/n*560;q.ky=(q.y-p.y)/n*560;g.fx.push({id:g.nid++,k:'push',x:q.x,y:q.y,s:p.slot,age:0})
+    const st=g.stones.find(s=>s.p>0&&dist(s,q)<(s.big?BIG:SR)+10)
+    if(st)g.log.pushes.push({r:g.round,t:rtime(g),by:p.slot,victim:q.slot,x:st.x,y:st.y,charge:st.p})}
   }
  }
 }
@@ -332,7 +334,8 @@ function step(g,dt){
   const on=act.filter(p=>dist(p,st)<r)
   const need=st.big?Math.max(2,act.length):2
   st.on=on.length;st.need=need
-  if(on.length>=need)st.p+=dt/(st.big?1.2:.9);else st.p=Math.max(0,st.p-dt*1.5)
+  const alone=ROUNDS[g.round].solo&&st.p>=.5&&on.length>=1
+  if(on.length>=need||alone)st.p+=dt/(st.big?1.2:.9);else st.p=Math.max(0,st.p-dt*1.5)
   if(st.p>=1)openStone(g,st,on)
  }
  for(const p of act){
@@ -349,13 +352,15 @@ function endRound(g){
   opened:g.log.opens.filter(o=>o.r===r).length}
 }
 function botThink(g,p,dt){
- p.think-=dt;if(p.think>0)return
+ p.think-=dt
+ if(p.think>0&&!(ROUNDS[g.round].solo&&g.stones.some(s=>s.p>=.5&&dist(s,p)<SR+10)))return
  p.think=.22+Math.random()*.2
  const rt=rtime(g)
  const mine=g.stones.filter(s=>s.vis===p.slot).sort((a,b)=>dist(a,p)-dist(b,p))
  const call=g.log.spins.filter(s=>s.r===g.round&&s.s!==p.slot&&rt-s.t<3.5).pop()
  const go=(t)=>{const d=dist(p,t);if(d<10){p.in={x:0,y:0};return true}p.in={x:(t.x-p.x)/d,y:(t.y-p.y)/d};return false}
  const onMine=mine.length&&dist(p,mine[0])<SR*.7
+ if(ROUNDS[g.round].solo&&p.cd<=0){const st=g.stones.find(s=>s.p>=.5&&dist(s,p)<SR+10);if(st&&active(g).some(q=>q!==p&&dist(q,st)<SR+10)){if(p.betray===undefined||p.betrayStone!==st.id){p.betrayStone=st.id;p.betray=Math.random()<.6}if(p.betray){p.want=true;p.in={x:0,y:0};return}}}
  const crowded=ROUNDS[g.round].solo&&active(g).some(q=>q!==p&&dist(q,p)<CR*2+40)
  if(onMine){p.wait+=.3;p.in={x:0,y:0};if(p.cd<=0&&!crowded&&Math.random()<.4)p.want=true
   if(!(call&&p.wait>4))return}
@@ -434,7 +439,8 @@ function drawStone(c,st,now,faint){
 function ring(c,st){
  const r=(st.b?BIG:SR)+8
  c.lineCap='round';c.lineWidth=7;c.strokeStyle='rgba(56,31,55,.25)';c.beginPath();c.arc(st.x,st.y,r,0,Math.PI*2);c.stroke()
- c.strokeStyle='#ffcc54';c.beginPath();c.arc(st.x,st.y,r,-Math.PI/2,-Math.PI/2+Math.PI*2*Math.min(1,st.p));c.stroke();c.lineCap='butt'
+ if(R.solo){c.lineWidth=3;c.strokeStyle=INK;c.beginPath();c.moveTo(st.x,st.y+r-9);c.lineTo(st.x,st.y+r+9);c.stroke();c.lineWidth=7}
+ c.strokeStyle=R.solo&&st.p>=.5?'#ff624f':'#ffcc54';c.beginPath();c.arc(st.x,st.y,r,-Math.PI/2,-Math.PI/2+Math.PI*2*Math.min(1,st.p));c.stroke();c.lineCap='butt'
 }
 function board(c){
  c.fillStyle='#fff3dc';c.fillRect(0,0,W,H)
@@ -443,6 +449,7 @@ function board(c){
 const R={fx:new Map(),spinAt:{},lastSp:{},disp:{},last:performance.now()/1000}
 function render(v,me,showAll){
  const now=performance.now()/1000,dt=Math.min(.1,now-R.last);R.last=now
+ R.solo=!!(v.r&&ROUNDS[v.r]&&ROUNDS[v.r].solo)
  ctx.setTransform(scale*dpr,0,0,scale*dpr,0,0)
  board(ctx)
  if(v.z){
@@ -684,7 +691,7 @@ $('eNext').onclick=()=>{if(G&&G.phase==='end')startRound(G)}
 $('eDebrief').onclick=()=>{if(!G)return;G.phase='debrief';openDebrief()}
 $('dAgain').onclick=()=>{
  if(mode==='practice'){$('bPractice').onclick();return}
- if(mode==='host'){G.phase='lobby';G.round=0;G.roundIdx=-1;G.log={spins:[],opens:[]};G.results={};G.players=G.players.filter(p=>!p.bot);for(const p of G.players)p.score=0;screen('lobby');lobbyRender()}
+ if(mode==='host'){G.phase='lobby';G.round=0;G.roundIdx=-1;G.log={spins:[],opens:[],pushes:[]};G.results={};G.players=G.players.filter(p=>!p.bot);for(const p of G.players)p.score=0;screen('lobby');lobbyRender()}
 }
 
 /* Debrief */
@@ -704,12 +711,15 @@ function drawDebrief(){
  for(const o of opens){gem(c,o.x,o.y,o.big?18:11,o.big?'#ffcc54':GLOW[o.owner])}
  for(const s of spins){c.save();c.globalAlpha=led(s)?1:.45;c.strokeStyle=GLOW[s.s];c.fillStyle=GLOW[s.s];c.lineWidth=3;c.beginPath();c.arc(s.x,s.y,13,0,Math.PI*1.6);c.stroke();c.beginPath();c.arc(s.x,s.y,5,0,Math.PI*2);c.fill();c.restore()}
  const ps=G.players
- $('dLegend').innerHTML=ps.map(p=>`<span><span class="dot" style="background:${GLOW[p.slot]}"></span> ${esc(p.name)}</span>`).join('')+'<span>Swirl = a spin (faded if no stone opened within 5 s) · Gem = an opened stone</span>'
+ $('dLegend').innerHTML=ps.map(p=>`<span><span class="dot" style="background:${GLOW[p.slot]}"></span> ${esc(p.name)}</span>`).join('')+'<span>Swirl = a spin (faded if no stone opened within 5 s) · Gem = an opened stone · Red X = a betrayal</span>'
+ const pushes=(G.log.pushes||[]).filter(x=>x.r===dRound)
+ for(const x of pushes){c.save();c.strokeStyle='#ff624f';c.lineWidth=4;c.beginPath();c.moveTo(x.x-12,x.y-12);c.lineTo(x.x+12,x.y+12);c.moveTo(x.x+12,x.y-12);c.lineTo(x.x-12,x.y+12);c.stroke();c.restore()}
  const ledN=spins.filter(led).length,res=G.results[dRound]
  const first=spins[0]?ps.find(p=>p.slot===spins[0].s):null
  let h=`<div class="stat"><span>Stones opened</span><b>${opens.length}</b></div>
  <div class="stat"><span>Spins</span><b>${spins.length}</b></div>
  <div class="stat"><span>Spins followed by an opened stone within 5 s</span><b>${ledN}</b></div>
+ ${res&&res.solo?`<div class="stat"><span>Betrayals: a partner pushed off a charging stone</span><b>${pushes.length}</b></div>`:''}
  <div class="stat"><span>First spin</span><b>${first?esc(first.name)+' at '+fmt(spins[0].t):'—'}</b></div>`
  h+=ps.map(p=>`<div class="stat"><span><span class="dot" style="background:${GLOW[p.slot]}"></span> ${esc(p.name)} spins${res&&res.solo?' · points':''}</span><b>${spins.filter(s=>s.s===p.slot).length}${res&&res.solo?' · '+(res.scores.find(x=>x.slot===p.slot)?.score??0):''}</b></div>`).join('')
  $('dStats').innerHTML=h

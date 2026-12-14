@@ -13,7 +13,7 @@ Each player sees only their own glowing stones, and a stone opens only when two 
 | Round | New rule |
 |---|---|
 | 1 · Co-op | Team score. Two critters open a stone. |
-| 2 · Truce | Everyone scores alone, and a spin pushes away anyone you touch. |
+| 2 · Truce | Everyone scores alone. A half-charged stone can be finished by one critter, and a spin pushes away anyone you touch, so you can invite a partner and then push them off. |
 
 Players connect directly to the host's browser through WebRTC ([PeerJS](https://peerjs.com/)). Everyone needs internet access. Test once on the classroom Wi-Fi before class: if players can't join, try a phone hotspot.
 
